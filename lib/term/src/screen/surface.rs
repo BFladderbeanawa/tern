@@ -1680,9 +1680,21 @@ impl Screen {
 			return;
 		};
 		let cursor = (self.cursor.row, self.cursor.col, self.cursor.wrap_pending);
-		if cursor == (at + 1, 0, false) && self.anchor_intact(at, &anchored) {
+		if cursor != (at + 1, 0, false) {
+			return;
+		}
+		if self.anchor_intact(at, &anchored) {
 			self.clear_selection_on_line(at);
 			self.restore_anchor(anchored);
+		} else if self.behind_conpty()
+			&& anchored.size != (self.cols, self.rows)
+			&& anchored.cursor == (anchored.row, 0, false)
+			&& self.cursor_at_blank_row()
+		{
+			// Reflow invalidated the saved lines, but the anchor still marks
+			// the blank row where the console left its cursor. Reclaim just
+			// that position, without restoring pre-resize grid contents.
+			self.cursor.row = at;
 		}
 	}
 

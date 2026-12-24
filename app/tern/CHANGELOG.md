@@ -104,6 +104,7 @@ versions (`src/changelog.rs`).
 #### Windows
 
 - Codex CLI and other programs that detect the terminal from its environment did not show images in WSL panes
+- After resizing a pane and quitting omp, typing could overwrite the resume command above the PowerShell prompt
 - `ssh` from nushell could end with "missing or unsuitable terminal: xterm-kitty", such as when it starts tmux
 
 #### Linux
