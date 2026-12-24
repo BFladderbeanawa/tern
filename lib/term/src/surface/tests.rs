@@ -1865,6 +1865,28 @@ fn conpty_echo_lands_on_the_prompt_after_resizing_an_inline_session() {
 }
 
 #[test]
+fn resizing_an_inline_session_keeps_output_on_the_anchor() {
+	let mut s = screen(24, 8, 100, crate::SURFACE_BUDGET);
+	s.feed(b"\x1b[?9001h$ omp\r\n");
+	s.feed(&msg("o", &json!({"id": "s1"})));
+	s.resize(20, 6);
+	s.feed(b"\x1b[2;1Houtput\x1b[3;1H");
+	s.feed(&msg("x", &json!({"id": "s1", "keep": false})));
+	s.feed(b"PS> ");
+	assert_eq!(rows_of(&s), ["$ omp", "output", "PS>", "", "", ""]);
+}
+
+#[test]
+fn resizing_an_inline_session_opened_on_an_occupied_bottom_row_keeps_the_cursor_there() {
+	let mut s = screen(24, 4, 100, crate::SURFACE_BUDGET);
+	s.feed(b"\x1b[?9001h\x1b[4;1Houtput\r");
+	s.feed(&msg("o", &json!({"id": "s1"})));
+	s.resize(20, 4);
+	s.feed(&msg("x", &json!({"id": "s1", "keep": false})));
+	assert_eq!(s.cursor_cell(), Some((3, 0)));
+}
+
+#[test]
 fn resizing_an_inline_session_keeps_output_below_the_anchor() {
 	let mut s = screen(24, 8, 100, crate::SURFACE_BUDGET);
 	s.feed(b"\x1b[?9001h$ omp\r\n");

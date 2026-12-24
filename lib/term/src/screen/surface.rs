@@ -1572,7 +1572,8 @@ impl Screen {
 	pub(super) fn anchor_inline(&mut self, key: SurfaceId) -> Anchored {
 		let cursor = (self.cursor.row, self.cursor.col, self.cursor.wrap_pending);
 		let start = self.scroll.pushed;
-		if !self.cursor_at_blank_row() {
+		let started_blank = self.cursor_at_blank_row();
+		if !started_blank {
 			self.control(b'\r');
 			self.index();
 		}
@@ -1592,6 +1593,7 @@ impl Screen {
 			replaced,
 			above_wrapped,
 			cursor,
+			started_blank,
 			before,
 			after: self.scroll.pushed - start - before,
 			pushed: self.scroll.pushed,
@@ -1688,7 +1690,8 @@ impl Screen {
 			self.restore_anchor(anchored);
 		} else if self.behind_conpty()
 			&& anchored.size != (self.cols, self.rows)
-			&& anchored.cursor == (anchored.row, 0, false)
+			&& anchored.started_blank
+			&& has_no_text_or_bar(&self.grid[at])
 			&& self.cursor_at_blank_row()
 		{
 			// Reflow invalidated the saved lines, but the anchor still marks
@@ -2278,7 +2281,12 @@ impl Screen {
 
 /// Whether `line` holds nothing: no text, anchor or prompt bar.
 fn holds_nothing(line: &Line) -> bool {
-	line.surface.is_none() && line.bar.is_none() && line.cells().iter().all(|c| c.is_blank())
+	line.surface.is_none() && has_no_text_or_bar(line)
+}
+
+/// `ConPTY` can repaint a row without removing its surface anchor.
+fn has_no_text_or_bar(line: &Line) -> bool {
+	line.bar.is_none() && line.cells().iter().all(|c| c.is_blank())
 }
 
 /// What [`Screen::anchor_inline`] replaced, so a lens block that aborts or
@@ -2292,6 +2300,9 @@ pub(super) struct Anchored {
 	pub(super) above_wrapped: Option<bool>,
 	/// The cursor (row, column, wrap pending) before anchoring.
 	pub(super) cursor:        (usize, usize, bool),
+	/// Whether the cursor started a blank row. Indexing at the bottom
+	/// margin can scroll without changing the cursor row.
+	started_blank:            bool,
 	/// Lines pushed into the scrollback ending a partial row first.
 	pub(super) before:        u64,
 	/// Lines pushed into the scrollback moving below the anchor.
