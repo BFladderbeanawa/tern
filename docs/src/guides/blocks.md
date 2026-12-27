@@ -419,14 +419,17 @@ it only renders.
 
 A block open on a computer and a phone shares one `view` and one size, that
 of the last window used. Branching on `cx.cols` changes both screens. Instead,
-let each viewer wrap the same row to fit its own pane:
+let each viewer wrap the same row to fit its own pane. Put the row inside
+`main` so Tern draws it and applies its `wrap` and `gap` props:
 
 ```lua
 local ui = tern.ui
 return {
-	main = ui.node("row", { wrap = true, gap = "sm" }, {
-		ui.node("text", { text = "Before", basis = "60ch", shrink = 1 }),
-		ui.node("text", { text = "After", basis = "60ch", shrink = 1 }),
+	main = ui.col({
+		ui.node("row", { wrap = true, gap = "sm" }, {
+			ui.node("text", { text = "Before", basis = "60ch", shrink = 1 }),
+			ui.node("text", { text = "After", basis = "60ch", shrink = 1 }),
+		}),
 	}),
 }
 ```
