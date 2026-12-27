@@ -57,6 +57,34 @@ fn phone_select_text_closes_on_the_first_outside_touch() {
 }
 
 #[test]
+fn wrapping_basis_per_viewer() {
+	let mut pane = Pane::new();
+	pane
+		.screen
+		.feed(&apc("q", &json!({"q": "hello", "v": [1], "app": "comparison"})));
+	pane.main(&[json!({"id":"row", "k":"row", "p":{"wrap":true}, "c":[
+		{"id":"a", "k":"text", "p":{"text":"Before", "basis":"60ch", "shrink":1}},
+		{"id":"b", "k":"text", "p":{"text":"After", "basis":"60ch", "shrink":1}}
+	]})]);
+	// Resize the viewer without sending another surface or changing the grid.
+	for width in [1440.0, 390.0, 1440.0] {
+		pane.app.ui.set_viewport(width, 844.0, 1.0);
+		pane.sync();
+		let [row, a, b] = ["row", "a", "b"].map(|id| pane.app.ui.rect(pane.el(id).unwrap()).raw());
+		let preferred = 60.0 * pane.cell.w;
+		if width > 2.0 * preferred {
+			assert_eq!(a.y, b.y, "side by side: {a:?} {b:?}");
+			assert!(b.x >= a.x + a.w);
+		} else {
+			assert!(b.y >= a.y + a.h, "stacked: {a:?} {b:?}");
+		}
+		for item in [a, b] {
+			assert!((item.w - preferred.min(row.w)).abs() < 1.0, "{item:?} in {row:?}");
+		}
+	}
+}
+
+#[test]
 fn stylesheets_parse() {
 	<stencil_effects::Effects as stencil_ui::Plugin>::register();
 	for sheet in tern_surface::SHEETS {

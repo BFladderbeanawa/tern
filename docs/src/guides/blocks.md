@@ -295,7 +295,7 @@ and can still affect the windows after the block ends.
 | --- | --- |
 | `cx.pane` | The pane's id on its host |
 | `cx.cwd` | The pane's working directory when the block started, or `nil` |
-| `cx.cols`, `cx.rows` | The pane's size in cells, updated before `resize` runs |
+| `cx.cols`, `cx.rows` | The pane's size in cells in the last window used, updated before `resize` runs |
 | `cx:render()` | Re-renders: `view`, title and `save`, as after a handler |
 | `cx:save()` | Runs `save` and stores the result now if it changed |
 | `cx:exit(code)` | Ends the block with exit status `code` |
@@ -411,10 +411,30 @@ return value doesn't route keys: a key `key` ignores is not passed anywhere
 else.
 
 When the pane resizes, `cx.cols` and `cx.rows` change and the block
-re-renders, so a `view` that lays out by `cx.cols` follows the pane with no
-`resize` handler. A `resize` handler runs first when there is one (to
-recompute something from the new size), then the block renders and saves;
-without one it only renders.
+re-renders. A `resize` handler runs first when there is one (to recompute
+something from the new size), then the block renders and saves; without one
+it only renders.
+
+### Lay out for each viewer
+
+A block open on a computer and a phone shares one `view` and one size, that
+of the last window used. Branching on `cx.cols` changes both screens. Instead,
+let each viewer wrap the same row to fit its own pane:
+
+```lua
+local ui = tern.ui
+return {
+	main = ui.node("row", { wrap = true, gap = "sm" }, {
+		ui.node("text", { text = "Before", basis = "60ch", shrink = 1 }),
+		ui.node("text", { text = "After", basis = "60ch", shrink = 1 }),
+	}),
+}
+```
+
+The two children sit side by side where 120 character cells and the gap
+fit. Otherwise they stack. Unlike `min.w`, `basis` lets each child shrink
+below 60 cells when the pane itself is narrower. Add `grow = 1` to both
+children to share any space left on their line.
 
 ## Events from the view
 

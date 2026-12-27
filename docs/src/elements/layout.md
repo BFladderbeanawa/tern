@@ -26,7 +26,7 @@ which size a node inside its parent `col` or `row`, and `hidden`. They go on the
 | --- | --- | --- |
 | `grow` | number | Inline `flex-grow` |
 | `shrink` | number | Inline `flex-shrink` |
-| `basis` | number or `"content"` | A number is a fraction of the parent (`0.5` → `flex-basis: 50%`). `"content"` sets `flex-basis: auto` and `flex-shrink: 0`: the node keeps its content size. Other values are ignored |
+| `basis` | number, `"<n>ch"` or `"content"` | A number is a fraction of the parent (`0.5` → `flex-basis: 50%`). `"60ch"` sets a preferred size of 60 character cells in each viewer, before growing or shrinking. `"content"` sets `flex-basis: auto` and `flex-shrink: 0`: the node keeps its content size. Other values are ignored |
 | `min` | `{ w?, h? }` | Inline `min-width` / `min-height` |
 | `max` | `{ w?, h? }` | Inline `max-width` / `max-height`. A `max.h` also adds class `sf-clip` (`overflow: hidden`), and `sf-clipped` while it cuts something, whose last two lines then fade out. To keep what runs past reachable, use [`scroll`](#scroll) |
 | `hidden` | boolean | Adds `sf-hidden` (`display: none !important`) |
@@ -140,6 +140,10 @@ return {
 A horizontal flex row (`display: flex; flex-direction: row; align-items: center; min-width: 0`). Every direct child
 gets `min-width: 0`, so long text shrinks and truncates instead of pushing the row wider. Children are vertically
 centered unless `align` says otherwise.
+
+With `wrap = true`, give each child a `basis` like `"60ch"` to fit as many columns as each viewer has room for.
+A child with `shrink = 1` can still fit a row narrower than its preferred width.
+See [Lay out for each viewer](../guides/blocks.md#lay-out-for-each-viewer).
 
 A row's children are always laid out. Empty rows get `sf-void` exactly like columns (see [`col`](#col)); a `row` with `grow > 0`
 and no children stays as a spacer, which is the usual way to push the following children to the far end.

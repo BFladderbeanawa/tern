@@ -512,6 +512,8 @@ export type Node = {
 	--- Node kind (`"text"`, `"col"`, `"table"`, …).
 	k: string,
 	--- Props; any node also takes `key`, `tone`, `role` and `collapsed`. A `list` keeps its selected row in view only with `max = {lines = N}`.
+	--- `basis` takes a fraction of the parent, `"content"` or a character-cell width such as `"60ch"`.
+	--- In a `row` with `wrap = true`, each viewer wraps children to fit its own width.
 	--- A container with `transition = "layout"` (`transitionMs`, default 200) glides its descendants that carry a
 	--- `motionKey` (unique within it, kept across parents) to their new places on each update.
 	--- A container with `drag = act` lets the user drag its children to another index (a mouse drag; on a touch

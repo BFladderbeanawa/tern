@@ -467,8 +467,8 @@ export interface CommonProps {
    readonly href?: string;
    readonly grow?: number;
    readonly shrink?: number;
-   /** A fraction of the parent, or `content` for the node's own size. */
-   readonly basis?: number | 'content';
+   /** A fraction of the parent, `content`, or an independently resolved character-cell width such as `60ch`. */
+   readonly basis?: number | 'content' | `${number}ch`;
    readonly min?: Bounds;
    readonly max?: Bounds;
    /** `layout` makes the node a layout-transition container: descendants with a `motionKey` glide to their new boxes. */

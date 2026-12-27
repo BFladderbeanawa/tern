@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypeAlias, TypedDict
+from typing import Any, TypeAlias, TypedDict
 
 from ..wire import (
     ActionEvent,
@@ -92,7 +92,8 @@ class BaseProps(Handlers, total=False):
     href: str | None
     grow: float | None
     shrink: float | None
-    basis: float | Literal["content"] | None
+    basis: float | str | None
+    """A fraction of the parent, `"content"` or a character-cell width such as `"60ch"`."""
     transition: Transition | str | None
     """Makes the node a layout-transition container: descendants with a
     `motion_key` glide to their new boxes when a later render moves them."""

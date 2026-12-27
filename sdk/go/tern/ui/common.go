@@ -49,7 +49,7 @@ type Common struct {
 	Grow float64 `json:"grow,omitzero"`
 	// Shrink is the flex shrink inside a row or col (default 1).
 	Shrink *float64 `json:"shrink,omitzero"`
-	// Basis is the flex basis: a fraction of the parent, or BasisContent.
+	// Basis sets the preferred size before wrapping, growing or shrinking.
 	Basis Basis `json:"basis,omitzero"`
 	// Transition makes the node a layout-transition container: descendants
 	// with a MotionKey glide to their new boxes when a later render moves them.
@@ -604,8 +604,8 @@ type Bounds struct {
 	H Extent `json:"h,omitzero"`
 }
 
-// Basis is a flex basis: a fraction of the parent or the node's content
-// size. Its zero value is absent.
+// Basis is a flex basis: a fraction of the parent, a character-cell width
+// or the node's content size. Its zero value is absent.
 type Basis struct{ v any }
 
 // BasisFrac is a fraction of the parent (0.5 is half).
@@ -614,10 +614,13 @@ func BasisFrac(f float64) Basis { return Basis{f} }
 // BasisContent keeps the node's own size without shrinking.
 var BasisContent = Basis{"content"}
 
+// BasisCh sets a character-cell width, resolved separately in each viewer.
+func BasisCh(n float64) Basis { return Basis(Ch(n)) }
+
 // IsZero reports whether b is absent.
 func (b Basis) IsZero() bool { return b.v == nil }
 
-// MarshalJSON writes a number or "content".
+// MarshalJSON writes a number, "<n>ch" or "content".
 func (b Basis) MarshalJSON() ([]byte, error) { return tern.Marshal(b.v) }
 
 // Gap is the space between children, and a spacer's height.

@@ -1460,6 +1460,8 @@ pub enum Basis {
 	Fraction(f64),
 	/// The node's own size, without shrinking.
 	Content,
+	/// A character-cell width, resolved independently in each viewer.
+	Ch(f64),
 }
 
 impl Serialize for Basis {
@@ -1467,6 +1469,7 @@ impl Serialize for Basis {
 		match *self {
 			Self::Fraction(f) => s.serialize_f64(f),
 			Self::Content => s.serialize_str("content"),
+			Self::Ch(n) => s.collect_str(&format_args!("{n}ch")),
 		}
 	}
 }

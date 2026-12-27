@@ -665,7 +665,14 @@ fn common(cx: &mut Cx<'_>, node: &Node, m: &mut Mounted) {
 				.with(Property::FlexBasis, Keyword::Auto)
 				.with(Property::FlexShrink, 0.0);
 		},
-		_ => {},
+		Some(value) => {
+			if let Some(Extent::Ch(cells)) = Extent::parse(value) {
+				style = style
+					.with_var("--sf-basis", cells)
+					.with_text(Property::FlexBasis, "calc(var(--sf-basis) * var(--sf-cw))");
+			}
+		},
+		None => {},
 	}
 	for (prop, props) in [
 		("min", [Property::MinWidth, Property::MinHeight]),

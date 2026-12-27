@@ -13,6 +13,10 @@ versions (`src/changelog.rs`).
 
 ## Unreleased
 
+### Added
+
+- Plugin blocks can show columns side by side on a computer and stack them on a phone at the same time
+
 ### Changed
 
 - Downloading a remote folder with many subfolders starts copying files sooner, especially on fast connections
