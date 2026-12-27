@@ -7070,6 +7070,41 @@ fn idle_chat_background_output_does_not_prevent_hibernation() {
 	assert!(daemon.panes[&7].is_hibernated(), "a late frame ack woke the chat");
 }
 
+/// A turn can finish while the command it launched still runs.
+#[test]
+fn background_jobs_keep_an_idle_chat_awake_until_they_finish() {
+	let (_wakeup, notes) = channel().unwrap();
+	let mut daemon = hibernating(Path::new("daemon.sock"), Store::new(None), notes);
+	fed_pane(&mut daemon, 7, "");
+	let screen = daemon.panes.get_mut(&7).unwrap().term.screen_mut();
+	*screen = stencil_term::Screen::with_config(80, 24, surface_config());
+	screen.feed(&chat_surface(0));
+	screen.feed(b"\x1b]7501;state=done\x07");
+	assert_eq!(daemon.sleep_blocker(7, false), None, "an idle chat may sleep");
+	let frame = |daemon: &mut Daemon, seq: u32, op: serde_json::Value| {
+		let frame = serde_json::json!({"sf": "s1", "s": seq, "ops": [op]});
+		let screen = daemon.panes.get_mut(&7).unwrap().term.screen_mut();
+		screen.feed(format!("\x1b_tsp;f;{frame}\x1b\\").as_bytes());
+	};
+	let jobs = serde_json::json!({
+		"id": "jobs", "k": "col", "p": {"role": "omp.hud.jobs"}, "c": [
+			{"id": "server", "k": "row", "p": {"role": "omp.hud.job", "status": "running"}},
+		],
+	});
+	frame(&mut daemon, 2, serde_json::json!(["add", "jobs", "dock", null, jobs]));
+	assert_eq!(daemon.sleep_blocker(7, true), None, "manual sleep is still allowed");
+	assert!(daemon.sleep_blocker(7, false).is_some(), "idle sleep would kill the server");
+	let screen = daemon.panes.get_mut(&7).unwrap().term.screen_mut();
+	screen.feed(b"\x1b_tsp;o;{\"id\":\"s2\",\"mode\":\"screen\",\"inline\":true}\x1b\\");
+	assert!(daemon.sleep_blocker(7, false).is_some(), "the stand-in has not drawn yet");
+	frame(&mut daemon, 3, serde_json::json!(["set", "server", {"status": "done"}]));
+	assert_eq!(daemon.sleep_blocker(7, false), None, "the last job finished");
+	frame(&mut daemon, 4, serde_json::json!(["set", "server", {"status": null}]));
+	assert!(daemon.sleep_blocker(7, false).is_some(), "ACP jobs omit the status");
+	frame(&mut daemon, 5, serde_json::json!(["del", "server"]));
+	assert_eq!(daemon.sleep_blocker(7, false), None, "an empty jobs list is idle");
+}
+
 /// A finished turn starts a full idle interval even after a long one.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]

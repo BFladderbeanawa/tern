@@ -987,6 +987,25 @@ fn build_hibernated_reply(
 	}
 }
 
+/// A chat can report its turn done while jobs in its dock still run.
+/// Some producers remove finished rows rather than setting a status.
+fn has_background_jobs(surface: &Surface) -> bool {
+	let doc = surface.doc();
+	let Some(dock) = doc.get("dock") else {
+		return false;
+	};
+	doc.children(dock).any(|list| {
+		list.role() == Some("omp.hud.jobs")
+			&& doc.children(list).any(|row| {
+				row.role() == Some("omp.hud.job")
+					&& matches!(
+						row.prop("status").and_then(|s| s.as_str()),
+						None | Some("running" | "queued")
+					)
+			})
+	})
+}
+
 /// The panes of `layouts` (window keys' structures) that only tabs not
 /// shown hold: a restore may leave them asleep.
 pub(super) fn background_panes(layouts: &BTreeMap<String, String>) -> HashSet<u64> {
@@ -1163,35 +1182,31 @@ impl Daemon {
 		if manual {
 			return None;
 		}
+		let live = surfaces.live();
+		// The inline chat still shows until a stand-in draws.
+		let inline = surfaces
+			.stand_in()
+			.filter(|s| !s.drawn)
+			.and_then(|s| surfaces.get(s.inline));
 		let idle = [
 			(
 				p.term
 					.screen()
 					.status()
 					.current()
-					.is_some_and(|record| record.state.under_way()),
+					.is_some_and(|record| record.state.under_way())
+					|| live.is_some_and(has_background_jobs)
+					|| inline.is_some_and(has_background_jobs),
 				"its program works",
 			),
 			(
 				matches!(p.attention.state(), AttentionState::Working | AttentionState::Waiting)
-					|| surfaces.stand_in().is_some_and(|s| {
-						!s.drawn
-							&& surfaces
-								.get(s.inline)
-								.is_some_and(|s| s.doc().has_blocking_overlay())
-					})
-					|| surfaces
-						.live()
-						.is_some_and(|s| s.doc().has_blocking_overlay()),
+					|| inline.is_some_and(|s| s.doc().has_blocking_overlay())
+					|| live.is_some_and(|s| s.doc().has_blocking_overlay()),
 				"its program waits on its user",
 			),
 			(surfaces.page().is_some(), "its program shows a page"),
-			(
-				surfaces
-					.live()
-					.is_some_and(|s| s.state() == SurfaceState::Suspended),
-				"its surface is suspended",
-			),
+			(live.is_some_and(|s| s.state() == SurfaceState::Suspended), "its surface is suspended"),
 		];
 		idle.iter().find(|(on, _)| *on).map(|&(_, reason)| reason)
 	}

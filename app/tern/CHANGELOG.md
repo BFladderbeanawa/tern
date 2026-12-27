@@ -88,6 +88,7 @@ versions (`src/changelog.rs`).
 - Antigravity subagent transcripts skipped the main agent's follow-ups, and chats could show more lines of a file than the agent received
 - Antigravity agents could miss your new question after you edited an earlier prompt, and subagent transcripts with many oversized images could freeze the chat
 - Idle chats could stay awake and keep using memory past the hibernation timeout when they refreshed in the background
+- Hibernate idle panes could stop a background command in an agent chat after the agent finished replying
 - Images in messages from an agent on a remote host could stay stuck on their placeholder text until you opened a file
 - `tern agents wait` could miss a reply that was ready just before the timeout, and installed agents could stay missing after refreshing the agent list
 
