@@ -1850,6 +1850,52 @@ const fn answer(pane: u64, top: u64, more: bool, request: u64) -> Reply {
 	Reply::History { pane, cols: 80, bytes: Bytes::new(), top, more, generation: 0, request }
 }
 
+/// An initial sync can outrun the window's decoder workers. Before taking
+/// any terminal, only the visible pane may still pin its original frame.
+#[test]
+fn phone_mirror_releases_hidden_frames_before_decoding_a_backlog() {
+	let (client, sent) = recording(wire::VERSION, None);
+	let config = Config { surfaces: true, ..Config::default() };
+	let mut host = Screen::with_config(80, 4, config.clone());
+	host.feed(b"\x1b_tsp;o;{\"id\":\"s:1\",\"mode\":\"inline\",\"role\":\"omp.session\"}\x1b\\");
+	let frame = serde_json::json!({"sf": "s:1", "s": 1, "ops": [
+		["add", "msg", "s:1", null, {"id": "msg", "k": "text", "p": {"text": "chat ".repeat(8192)}}],
+	]});
+	host.feed(format!("\x1b_tsp;f;{frame}\x1b\\").as_bytes());
+	let panes: Vec<u64> = (1..=48).collect();
+	client.prioritize_layout(&panes, 1, Some(&[1]));
+	client.hear(Reply::Panes { epoch: 7, panes: panes.clone() });
+	let checkpoint = host.save_live();
+	for &pane in &panes {
+		let bytes = Bytes::copy_from_slice(&checkpoint);
+		client.hear(Reply::Snapshot {
+			pane,
+			cols: 80,
+			rows: 4,
+			exited: None,
+			keep_open: false,
+			screen: bytes.clone(),
+			instance: 1,
+			restart_id: 0,
+		});
+		client.hear(synced(pane, 1, 0));
+		if pane != 1 {
+			assert!(bytes.is_unique(), "still holding the original frame of hidden pane {pane}");
+		}
+	}
+	assert_eq!(
+		drain(&sent)
+			.into_iter()
+			.filter(|r| matches!(r, Request::Sync { .. }))
+			.count(),
+		panes.len()
+	);
+	for pane in panes {
+		let term = client.take_terminal(pane, config.clone()).unwrap();
+		assert_eq!(term.screen().surfaces().is_empty(), pane != 1);
+	}
+}
+
 /// A chat never shown still delivers its output. A fresh screen and the
 /// page with its anchor make it whole again, even after a second visit.
 #[test]
