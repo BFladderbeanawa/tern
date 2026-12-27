@@ -139,6 +139,7 @@ versions (`src/changelog.rs`).
 - On phones, file controls, the text selection menu, the message bar and long menus could be cut off or have items out of reach
 - Closing a tab with a running program from the phone sidebar could leave the confirmation off screen, with its buttons out of reach
 - Touching a scrollbar could bring up the keyboard, tapping near a rename field could close it, and Add host could erase text still being composed
+- On iPhone and iPad, connecting to a computer with many long chats open could use up memory and make Tern quit
 - Tern could use extra memory while idle by loading pictures from unopened tabs, and take several seconds to resume a remote session when you returned
 - Android silently dropped multiline pastes that needed confirmation, and warning buttons on phones were hard to read in light mode
 - Swiping after selecting terminal text cleared the selection instead of scrolling, and tapping a picker row twice quickly could apply the choice three times
