@@ -610,10 +610,16 @@ macro_rules! base_methods {
 			self
 		}
 
-		/// Flex basis: a fraction of the parent, a character-cell width or the
-		/// content's size.
+		/// Flex basis: a fraction of the parent or the content's size.
 		pub fn basis(mut self, basis: impl Into<$crate::ui::Basis>) -> Self {
 			$crate::ui::node::AsNode::as_node(&mut self).set("basis", &basis.into());
+			self
+		}
+
+		/// Preferred width in the viewer's character cells. A wrapping row
+		/// fits as many children on each line as that viewer has room for.
+		pub fn basis_ch(mut self, cells: f64) -> Self {
+			$crate::ui::node::AsNode::as_node(&mut self).set("basis", &$crate::ui::Extent::Ch(cells));
 			self
 		}
 

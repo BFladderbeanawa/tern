@@ -3147,7 +3147,7 @@ mod tests {
 
 	#[test]
 	fn typed_values_and_escape_hatches_serialize() {
-		assert_eq!(wire(col::<()>().basis(Basis::Ch(60.0)))["p"], json!({"basis": "60ch"}));
+		assert_eq!(wire(col::<()>().basis_ch(60.0))["p"], json!({"basis": "60ch"}));
 		let c = card::<()>()
 			.head("Deploy")
 			.status(Status::Running)
