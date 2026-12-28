@@ -73,6 +73,42 @@ pub struct Snapshot {
 	pub done:     Option<DoneStats>,
 }
 
+/// Keep only the display facts of an active chat, never its tree or images.
+/// The Live Activity supplies elapsed time when it actually posts.
+pub(crate) fn before_compaction(screen: &Screen) -> Option<Box<Snapshot>> {
+	let state = screen.status().current()?.state;
+	if !matches!(state, StatusState::Working | StatusState::Done) || chat_surface(screen).is_none() {
+		return None;
+	}
+	let mut last = snapshot(screen, "", "", state == StatusState::Done, 0);
+	last.model = truncate_words(&last.model, 96);
+	Some(Box::new(last))
+}
+
+impl Snapshot {
+	/// A compact mirror still receives OSC reports. Prefer those to cached
+	/// values; a new turn discards the old receipt and step in session poll.
+	pub(crate) fn with_last_chat(mut self, last: &Self, finished: bool) -> Self {
+		if self.model.is_empty() {
+			self.model.clone_from(&last.model);
+			self.vendor.clone_from(&last.vendor);
+		}
+		if self.step.is_empty() {
+			self.step.clone_from(&last.step);
+		}
+		self.tokens = self.tokens.or(last.tokens);
+		self.subs = self.subs.max(last.subs);
+		if finished && let Some(receipt) = &last.done {
+			let mut done = receipt.clone();
+			if done.duration_s == 0 {
+				done.duration_s = self.done.as_ref().map_or(0, |d| d.duration_s);
+			}
+			self.done = Some(done);
+		}
+		self
+	}
+}
+
 /// Extracts a [`Snapshot`] from `screen`, falling back to `program` (executable
 /// path/name) and pane `title`. When `finished` is true, also aggregates
 /// [`DoneStats`] from the last turn on the chat surface.
@@ -1151,6 +1187,27 @@ mod tests {
 	}
 
 	#[test]
+	fn phone_mirror_keeps_working_step_and_subagents_while_progress_changes() {
+		let mut screen = Screen::with_config(80, 24, Config { surfaces: true, ..Config::default() });
+		screen.feed(b"\x1b]7501;state=working:app=omp\x07");
+		screen.feed(b"\x1b_tsp;o;{\"id\":\"s1\",\"mode\":\"inline\",\"role\":\"omp.session\"}\x1b\\");
+		let body = json!({ "sf": "s1", "s": 1, "ops": [
+			["add", "dock", "s1", null, {"id": "dock", "k": "col", "c": [
+				{"id":"step", "k":"text", "p":{"role":"omp.working.label", "text":"Checking files"}},
+				{"id":"agents", "k":"text", "p":{"role":"omp.hud.seg", "key":"agents", "text":"3"}}
+			]}]
+		] });
+		screen.feed(format!("\x1b_tsp;f;{body}\x1b\\").as_bytes());
+		let last = before_compaction(&screen).unwrap();
+		screen.compact_mirror();
+		screen.feed(b"\x1b]7501;state=working:app=omp:progress=70\x07");
+		let now = snapshot(&screen, "omp", "", false, 8).with_last_chat(&last, false);
+		assert_eq!(now.step, "Checking files");
+		assert_eq!(now.subs, 3);
+		assert_eq!(now.progress, Some(70));
+	}
+
+	#[test]
 	fn parses_turn_usage_and_receipt_from_chat_surface() {
 		let mut screen = Screen::with_config(80, 24, Config { surfaces: true, ..Config::default() });
 		let send = |screen: &mut Screen, verb: &str, body: Value| {
@@ -1177,10 +1234,19 @@ mod tests {
 				]
 			}),
 		);
+		screen.feed(b"\x1b]7501;state=done:app=omp\x07");
 		let snap = snapshot(&screen, "omp", "Refactor session store", true, 5);
 		assert_eq!(snap.vendor, "anthropic");
 		assert_eq!(snap.model, "Opus 4.5");
 		assert_eq!(snap.title, "Refactor session store");
+		let last = before_compaction(&screen).unwrap();
+		screen.compact_mirror();
+		assert_eq!(snapshot(&screen, "omp", &snap.title, true, 5).with_last_chat(&last, true), snap);
+		screen.feed(b"\x1b]7501;state=working:app=omp:model=gpt-5:tokens=42\x07");
+		let next = snapshot(&screen, "omp", "", false, 0).with_last_chat(&last, false);
+		assert_eq!(next.tokens, Some(42));
+		assert_eq!(next.vendor, "openai");
+		assert!(next.done.is_none());
 		assert_eq!(
 			snap.done,
 			Some(DoneStats {

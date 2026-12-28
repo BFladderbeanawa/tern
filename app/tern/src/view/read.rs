@@ -106,11 +106,33 @@ pub fn kind(pane: &Pane) -> &'static str {
 	}
 }
 
+/// A compact mirror's live grid is not the block's document or history.
+///
+/// # Errors
+/// The phone must reload this block before its contents can be read.
+pub(crate) fn require_loaded(pane: &Pane) -> Result<(), &'static str> {
+	if pane
+		.term
+		.as_ref()
+		.or(pane.ended.as_ref())
+		.is_some_and(|term| term.screen().is_compact_mirror())
+	{
+		return Err("block contents not loaded; open the block and retry");
+	}
+	Ok(())
+}
+
 /// What one pane shows, without focusing it or evaluating a browser page.
-pub fn read(app: &Tern, id: u64, caps: &Caps) -> Option<Value> {
-	let pane = app.session.pane(id)?;
+///
+/// # Errors
+/// The block exists but its contents are not loaded.
+pub fn read(app: &Tern, id: u64, caps: &Caps) -> Result<Option<Value>, &'static str> {
+	let Some(pane) = app.session.pane(id) else {
+		return Ok(None);
+	};
 	let mut value = match &pane.body {
 		Body::Program => {
+			require_loaded(pane)?;
 			let terminal = pane.term.as_ref().or(pane.ended.as_ref());
 			let capture = terminal.map_or_default(|term| {
 				term.screen().capture(CaptureFormat::Text, Capture {
@@ -163,7 +185,9 @@ pub fn read(app: &Tern, id: u64, caps: &Caps) -> Option<Value> {
 		#[cfg(wasm)]
 		_ => json!({}),
 	};
-	let fields = value.as_object_mut()?;
+	let Some(fields) = value.as_object_mut() else {
+		return Ok(None);
+	};
 	if matches!(&pane.body, Body::File(_))
 		&& let Some(file_kind) = fields.remove("kind")
 	{
@@ -171,7 +195,7 @@ pub fn read(app: &Tern, id: u64, caps: &Caps) -> Option<Value> {
 	}
 	fields.insert(String::from("kind"), kind(pane).into());
 	fields.insert(String::from("info"), info(app, pane));
-	Some(value)
+	Ok(Some(value))
 }
 
 /// The text selected in pane `id`, as copying takes it.

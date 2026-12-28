@@ -23,8 +23,8 @@ fn frame_at(app: &mut Tern, t: f64) -> bool {
 	stencil_window::update(app, t) || ticked
 }
 
-/// Plays from `t` until a sleeping pane that just left sight has let its
-/// terminal and views go ([`LINGER_MS`]); the time then.
+/// Plays from `t` until a pane that just left sight has outlasted
+/// [`LINGER_MS`]; the time then.
 fn outlast(app: &mut Tern, t: f64) -> f64 {
 	let due = t + LINGER_MS;
 	frame_at(app, due);
@@ -340,12 +340,8 @@ pub(in crate::view) fn asleep() -> Asleep {
 	asleep_with_surface("s1")
 }
 
-fn asleep_with_surface(id: &str) -> Asleep {
-	let settings = Settings { shell: String::from("/bin/sh"), ..Settings::default() };
-	let mut app = Tern::new(Session::new(settings, std::env::temp_dir(), true));
-	app.session.set_wake(stencil_thread::Wake::Noop);
-	app.ui.set_viewport(1280.0, 800.0, 1.0);
-	let welcome = Welcome {
+fn welcome() -> Welcome {
+	Welcome {
 		ids:      1,
 		layout:   None,
 		identity: Identity { hops: Vec::new() },
@@ -354,9 +350,16 @@ fn asleep_with_surface(id: &str) -> Asleep {
 		version:  wire::VERSION,
 		plugins:  None,
 		window:   Some(String::new()),
-	};
+	}
+}
+
+fn asleep_with_surface(id: &str) -> Asleep {
+	let settings = Settings { shell: String::from("/bin/sh"), ..Settings::default() };
+	let mut app = Tern::new(Session::new(settings, std::env::temp_dir(), true));
+	app.session.set_wake(stencil_thread::Wake::Noop);
+	app.ui.set_viewport(1280.0, 800.0, 1.0);
 	let client = Client::replaying(wire::VERSION);
-	app.session.attach(client.clone(), welcome);
+	app.session.attach(client.clone(), welcome());
 	while app.session.tabs.len() < 2 {
 		app.session.new_tab();
 	}
@@ -485,6 +488,141 @@ fn panes_shed_on_a_memory_warning_mount_again_as_they_show() {
 	frame_at(&mut app, 25.0);
 	deliver(&mut app);
 	assert!(mounted(&app, away), "shown again, its transcript mounts");
+}
+
+/// A phone with a live chat on its host. An empty initial pane list makes
+/// the window start the pane through the client, registering its full mirror.
+/// Switch away before its first draw (`mount` false) to leave it without views.
+fn phone_chat(mount: bool) -> (Tern, u64) {
+	let mut app = Tern::new(Session::new(Settings::default(), std::env::temp_dir(), true));
+	let client = Client::replaying_phone();
+	client.replay(wire::Reply::Panes { epoch: 1, panes: Vec::new() });
+	app.session.attach(client, welcome());
+	app.session.set_wake(stencil_thread::Wake::Noop);
+	app.ui.set_viewport(414.0, 896.0, 2.0);
+	crate::view::phone::Script::Phone(None)
+		.run(&mut app)
+		.unwrap();
+	let pane = app.session.focus_id().unwrap();
+	let hello = serde_json::json!({"q": "hello", "v": [1], "app": "omp", "features": ["edit"]});
+	feed(&mut app, pane, format!("\x1b_tsp;q;{hello}\x1b\\").as_bytes());
+	feed(&mut app, pane, &chat_surface(1));
+	if mount {
+		app.render();
+		frame_at(&mut app, 8.33);
+		deliver(&mut app);
+	}
+	(app, pane)
+}
+
+fn mirror_screen(app: &Tern, pane: u64) -> &stencil_term::Screen {
+	app.session
+		.pane(pane)
+		.unwrap()
+		.term
+		.as_ref()
+		.expect("the mirror stays live")
+		.screen()
+}
+
+fn hidden_phone_chat(mount: bool) -> (Tern, u64) {
+	let (mut app, pane) = phone_chat(mount);
+	app.session.new_tab();
+	app.render();
+	let view = app.stage.pane(pane).unwrap();
+	assert!(!view.placed);
+	assert_eq!(!view.surfaces.is_empty(), mount);
+	assert!(mirror_screen(&app, pane).surfaces().live().is_some());
+	assert!(view.lets_go.is_some(), "an empty composer must not pin the chat");
+	(app, pane)
+}
+
+fn assert_compacted(app: &Tern, pane: u64) {
+	let screen = mirror_screen(app, pane);
+	assert!(screen.is_compact_mirror());
+	assert!(screen.surfaces().is_empty());
+	let view = app.stage.pane(pane).unwrap();
+	assert!(view.surfaces.is_empty());
+	assert_eq!(view.lets_go, None, "a compact mirror needs no more wakes");
+}
+
+#[test]
+fn phone_mirror_releases_a_hidden_chat_after_linger_even_without_views() {
+	for mount in [true, false] {
+		let (mut app, pane) = hidden_phone_chat(mount);
+		let left = app.ui.now;
+		frame_at(&mut app, left + LINGER_MS - 1.0);
+		assert!(mirror_screen(&app, pane).surfaces().live().is_some());
+		assert_eq!(!app.stage.pane(pane).unwrap().surfaces.is_empty(), mount);
+		outlast(&mut app, left);
+		assert_compacted(&app, pane);
+	}
+}
+
+#[test]
+fn phone_mirror_releases_a_hidden_chat_on_low_memory_even_without_views() {
+	for mount in [true, false] {
+		let (mut app, pane) = hidden_phone_chat(mount);
+		app.system_event(&SystemEvent::Power(PowerEvent::LowMemory));
+		assert_compacted(&app, pane);
+	}
+}
+
+/// Check after a fresh sync as well as after each eviction path: a full
+/// mirror protected by the scheduler must not keep arming another wake.
+fn assert_phone_chat_kept(app: &mut Tern, pane: u64) {
+	let check = |app: &Tern| {
+		let view = app.stage.pane(pane).unwrap();
+		assert!(!view.placed, "the phone only lays out the focused pane");
+		assert!(!view.surfaces.is_empty(), "the transcript stays mounted");
+		let screen = mirror_screen(app, pane);
+		assert!(!screen.is_compact_mirror());
+		assert!(screen.surfaces().live().is_some());
+		assert_eq!(view.lets_go, None, "no recurring eviction deadline");
+	};
+	app.render();
+	let left = app.ui.now;
+	outlast(app, left);
+	app.render();
+	check(app);
+	app.system_event(&SystemEvent::Power(PowerEvent::LowMemory));
+	check(app);
+}
+
+#[test]
+fn phone_mirror_keeps_a_hidden_draft() {
+	let (mut app, pane) = phone_chat(true);
+	let term = app.session.pane_mut(pane).unwrap().term.as_mut().unwrap();
+	let views = app.stage.surfaces_only_mut(pane).unwrap();
+	assert!(views.redraft(&mut app.ui, term, "ed", "unsent", 6));
+	app.session.new_tab();
+	assert_phone_chat_kept(&mut app, pane);
+	let term = app.session.pane(pane).unwrap().term.as_ref().unwrap();
+	let view = app.stage.surfaces(pane).unwrap().live(term).unwrap();
+	assert_eq!(view.local_draft(&app.ui).unwrap().text, "unsent");
+}
+
+#[test]
+fn phone_mirror_keeps_a_watched_chat() {
+	let (mut app, pane) = phone_chat(true);
+	crate::view::phone_watch::watch(&mut app, pane);
+	app.session.new_tab();
+	assert_phone_chat_kept(&mut app, pane);
+}
+
+#[test]
+fn phone_mirror_keeps_a_blocked_prompt() {
+	let (mut app, pane) = phone_chat(true);
+	feed(&mut app, pane, b"\x1b]7501;state=blocked:kind=permission:app=omp\x07");
+	app.session.new_tab();
+	assert_phone_chat_kept(&mut app, pane);
+}
+
+#[test]
+fn phone_mirror_keeps_the_active_tabs_split_sibling_without_recurring_wakes() {
+	let (mut app, pane) = phone_chat(true);
+	app.session.split(crate::layout::Axis::Row);
+	assert_phone_chat_kept(&mut app, pane);
 }
 
 /// The phone client, at any width, never warms up a tab it did not show: its

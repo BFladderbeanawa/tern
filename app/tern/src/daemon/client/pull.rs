@@ -231,9 +231,11 @@ impl Pull {
 		compact
 	}
 
-	/// The installed mirror holds more than a grid a phone keeps live.
-	pub(super) fn has_full_mirror(&self, pane: u64) -> bool {
+	/// The phone has a full mirror but no longer needs its documents.
+	/// Both the stage deadline and the actual eviction use this decision.
+	pub(super) fn can_compact(&self, pane: u64) -> bool {
 		self.on
+			&& self.full.as_ref().is_some_and(|ids| !ids.contains(&pane))
 			&& self
 				.mirrors
 				.get(&pane)
@@ -243,17 +245,14 @@ impl Pull {
 	/// The window has finished with a live mirror's documents. Keep taking
 	/// output for status and notifications; retire any outstanding page.
 	pub(super) fn compact(&mut self, pane: u64, out: &mut Vec<Request>) -> bool {
-		if !self.on || self.full.as_ref().is_none_or(|ids| ids.contains(&pane)) {
+		if !self.can_compact(pane) {
 			return false;
 		}
-		let Some(mirror) = self
+		self
 			.mirrors
 			.get_mut(&pane)
-			.filter(|m| !m.asleep && !m.compact)
-		else {
-			return false;
-		};
-		mirror.compact = true;
+			.expect("eligible mirror")
+			.compact = true;
 		self.drop_page(pane);
 		self.pump(out);
 		true
@@ -688,13 +687,15 @@ mod tests {
 		assert!(!pull.snapshot(1));
 		pull.synced(1, (25, 42, 2), false, false, &mut out);
 		assert!(matches!(out.last(), Some(Request::HistoryPage { pane: 1, before: 42, .. })));
-		assert!(pull.has_full_mirror(1));
+		assert!(!pull.can_compact(1));
 		// Out of sight but still needed by Watch or an unsent prompt.
 		pull.prioritize(&[1], 0, false, Some(&[1]), &mut out);
+		assert!(!pull.can_compact(1));
 		assert!(!pull.compact(1, &mut out));
 		pull.prioritize(&[1], 0, false, Some(&[]), &mut out);
+		assert!(pull.can_compact(1));
 		assert!(pull.compact(1, &mut out));
-		assert!(!pull.has_full_mirror(1));
+		assert!(!pull.can_compact(1));
 		assert!(!pull.paged(1, 1, (0, 2), false, &mut out));
 		pull.lost();
 		pull.prioritize(&[1], 1, false, Some(&[1]), &mut out);

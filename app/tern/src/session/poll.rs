@@ -163,6 +163,7 @@ impl Session {
 					},
 					ShellEvent::CommandStarted { cmdline, cwd } => {
 						pane.commands.handles.command_started();
+						pane.compact_agent = None;
 						self.out.completions.push(Completing::Moved(pane.id));
 						self
 							.plugin
@@ -303,6 +304,12 @@ impl Session {
 						// wait.
 						if state != Some(State::Blocked) {
 							alerts.push(AlertChange::ResolveStatusWait(pane.id));
+						}
+						// A receipt or a running tool belongs to one turn only.
+						if let Some(last) = &mut pane.compact_agent {
+							last.done = None;
+							last.step.clear();
+							last.subs = 0;
 						}
 						pane.signals.since = state.map(|_| stencil_time::clock::now());
 						pane.signals.failure_seen = false;

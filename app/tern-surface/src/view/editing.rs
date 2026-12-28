@@ -482,6 +482,14 @@ impl View {
 			&& composer_editor(ui, &st).is_some_and(|(_, m)| kinds::editor::has_content(ui, m))
 	}
 
+	/// Whether unmounting would discard composer input. Unlike
+	/// [`View::has_draft`], an editable but empty composer does not need to stay
+	/// mounted.
+	pub fn holds_input(&self, ui: &stencil_ui::Document) -> bool {
+		let st = self.st.borrow();
+		composer_editor(ui, &st).is_some_and(|(_, m)| kinds::editor::holds_input(ui, m))
+	}
+
 	/// The dock composer's editor as edited here, for a host to hand to a
 	/// program it wakes ([`View::redraft`]): its node id, its text (the
 	/// local edits of a hibernated surface included, [`View::edit`]) and the

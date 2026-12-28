@@ -65,7 +65,10 @@ pub(super) fn methods<'a, M: UserDataMethods<SessionCx<'a>>>(methods: &mut M) {
 		let opts = options(opts)?;
 		let caps = Caps::clamp(&opts);
 		let app = borrow(&cx.app)?;
-		let value = resolve(&app, spec)?.and_then(|id| read::read(&app, id, &caps));
+		let Some(id) = resolve(&app, spec)? else {
+			return Ok(Value::Nil);
+		};
+		let value = read::read(&app, id, &caps).map_err(mlua::Error::runtime)?;
 		value.map_or(Ok(Value::Nil), |value| result(lua, value, &opts, &caps))
 	});
 	methods.add_method("surface", |lua, cx, (spec, opts): (Value, Option<Table>)| {

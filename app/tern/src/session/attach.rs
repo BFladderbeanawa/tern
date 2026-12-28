@@ -2753,6 +2753,10 @@ impl Session {
 	pub(crate) fn keep_screens(&mut self, ids: impl Iterator<Item = u64>) {
 		self.attached.kept_screens.clear();
 		self.attached.kept_screens.extend(ids);
+		// Stage sync precedes publish. Arm deadlines against this layout, not
+		// the last tab's full set, even if there is no second render.
+		let (order, shown) = self.sync_order();
+		self.prioritize(&order, shown);
 	}
 
 	/// Handovers and queued prompts need their surfaces. A blocked program
@@ -2770,20 +2774,24 @@ impl Session {
 
 	/// Whether an unplaced live pane still has documents to let go of.
 	pub(crate) fn can_compact_mirror(&self, id: u64) -> bool {
-		let Some(client) = self.client_of(id).filter(|c| c.shows_every()) else {
-			return false;
-		};
-		self.pane(id).is_some_and(|p| {
-			!p.hibernated
-				&& !self.keeps_screen(p)
-				&& ((p.term.is_some() && client.has_full_mirror(native(id)))
-					|| p.tmux.as_ref().is_some_and(|tmux| {
+		self.mirror_eviction(id) == Some(true)
+	}
+
+	/// None for local panes and sleeping panes, which shed mounted views
+	/// independently. A live phone mirror keeps its views with its screen.
+	pub(crate) fn mirror_eviction(&self, id: u64) -> Option<bool> {
+		let client = self.client_of(id).filter(|c| c.shows_every())?;
+		let pane = self.pane(id).filter(|p| !p.hibernated)?;
+		Some(
+			!self.keeps_screen(pane)
+				&& ((pane.term.is_some() && client.can_compact(native(id)))
+					|| pane.tmux.as_ref().is_some_and(|tmux| {
 						tmux
 							.mirrors
 							.iter()
-							.any(|m| m.term.is_some() && client.has_full_mirror(native(m.id)))
-					}))
-		})
+							.any(|m| m.term.is_some() && client.can_compact(native(m.id)))
+					})),
+		)
 	}
 
 	/// After unmounting the views keep a live grid, but no scrollback,
@@ -2796,13 +2804,18 @@ impl Session {
 			return;
 		};
 		let mut compact = |id, term: &mut stencil_term::Terminal| {
-			if client.compact_mirror(native(id), term) {
+			let released = client.compact_mirror(native(id), term);
+			if released {
 				self.attached.histories.retain(|(pid, ..)| *pid != id);
 			}
+			released
 		};
 		if let Some(pane) = self.panes.iter_mut().find(|p| p.id == id) {
 			if let Some(term) = &mut pane.term {
-				compact(id, term);
+				let last = crate::agent_snapshot::before_compaction(term.screen());
+				if compact(id, term) {
+					pane.compact_agent = last;
+				}
 			}
 			if let Some(tmux) = &mut pane.tmux {
 				for mirror in &mut tmux.mirrors {

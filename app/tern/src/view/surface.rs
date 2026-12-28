@@ -2080,9 +2080,9 @@ impl Views {
 		self.mounted.is_empty()
 	}
 
-	/// Whether a view's composer holds text ([`tern_surface::View::has_draft`]).
+	/// Whether unmounting any view would discard its composer input.
 	pub fn has_draft(&self, ui: &Document) -> bool {
-		self.mounted.iter().any(|m| m.view.has_draft(ui))
+		self.mounted.iter().any(|m| m.view.holds_input(ui))
 	}
 
 	/// Lets go of the pictures the views keep after they scrolled out of

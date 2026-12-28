@@ -94,7 +94,7 @@ pub enum Sess {
 	/// (50 unless a count is given, at most 1000), as `cx.agents:transcript`
 	/// gives a plugin.
 	///
-	/// Fails when the agent names no agent.
+	/// Fails when the agent names no agent or its transcript is not loaded.
 	#[op("agents transcript {agent} [{last}]")]
 	Transcript(String, Option<u16>),
 }
@@ -161,7 +161,11 @@ impl Sess {
 				});
 			},
 			Self::Agent(agent) | Self::Transcript(agent, _) => {
-				agents::named(app, agent).map_err(CommandError::Failed)?;
+				let pane = agents::named(app, agent).map_err(CommandError::Failed)?;
+				if let Self::Transcript(_, last) = self {
+					agents::require_transcript(pane, last.map(usize::from))
+						.map_err(|error| CommandError::Failed(error.into()))?;
+				}
 				return Ok(Settle::NONE);
 			},
 		}
@@ -182,8 +186,10 @@ impl Sess {
 			Self::Settled(..) => Some(serde_json::json!({ "settled": app.settled.told })),
 			Self::Transcript(agent, last) => {
 				let pane = agents::named(app, agent).ok()?;
-				let messages = agents::recent(pane, last.map(usize::from));
-				Some(serde_json::json!({ "messages": messages }))
+				Some(match agents::recent(pane, last.map(usize::from)) {
+					Ok(messages) => serde_json::json!({ "messages": messages }),
+					Err(error) => serde_json::json!({ "ok": false, "error": error }),
+				})
 			},
 			_ => None,
 		}

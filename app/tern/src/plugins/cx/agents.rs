@@ -23,7 +23,7 @@ use crate::{
 		self as ops, AgentScope, agents, chat, content, exited, pane_info, text,
 	},
 	session::Pane,
-	view::Tern,
+	view::{Tern, read::require_loaded},
 };
 
 /// A scoped conversation-level agent API.
@@ -267,6 +267,9 @@ fn row_with_message(app: &Tern, pane: &Pane, message: Option<String>) -> Json {
 	value["state"] = state(pane).into();
 	value["delivery_error"] = json!(pane.agent.error);
 	value["last_message"] = message.into();
+	if let Err(error) = require_loaded(pane) {
+		value["transcript_error"] = error.into();
+	}
 	value["omp_session_file"] = json!(pane.omp_session());
 	value
 }
@@ -300,11 +303,25 @@ pub fn named<'a>(app: &'a Tern, spec: &str) -> Result<&'a Pane, String> {
 		.ok_or_else(|| stencil_i18n::tr!("cli.plugins_cx_agents.pane_runs_no_agent").into_owned())
 }
 
+/// Checks availability without walking the transcript. A zero-message
+/// request needs no document.
+pub(crate) fn require_transcript(pane: &Pane, last: Option<usize>) -> Result<(), &'static str> {
+	if last == Some(0) {
+		Ok(())
+	} else {
+		require_loaded(pane)
+	}
+}
+
 /// The last `last` messages of agent `pane`'s conversation
 /// ([`TRANSCRIPT_LAST`] unless given, at most [`TRANSCRIPT_MAX`]), as
 /// `cx.agents:transcript` answers them.
-pub fn recent(pane: &Pane, last: Option<usize>) -> Vec<Json> {
-	transcript(pane, last.unwrap_or(TRANSCRIPT_LAST).min(TRANSCRIPT_MAX))
+///
+/// # Errors
+/// The conversation is not loaded.
+pub fn recent(pane: &Pane, last: Option<usize>) -> Result<Vec<Json>, &'static str> {
+	require_transcript(pane, last)?;
+	Ok(transcript(pane, last.unwrap_or(TRANSCRIPT_LAST).min(TRANSCRIPT_MAX)))
 }
 
 fn resolve_id(app: &Tern, spec: Value) -> mlua::Result<Option<u64>> {
@@ -393,7 +410,9 @@ impl UserData for AgentsCx<'_> {
 				.flatten();
 			let app = borrow(&cx.app)?;
 			let id = resolve(&app, spec)?;
-			wire::from_json(lua, &json!(recent(app.session.pane(id).expect("resolved agent"), last)))
+			let messages = recent(app.session.pane(id).expect("resolved agent"), last)
+				.map_err(mlua::Error::runtime)?;
+			wire::from_json(lua, &Json::Array(messages))
 		});
 		methods.add_method("ask", |_, cx, (spec, text): (Value, String)| {
 			let mut app = borrow(&cx.app)?;
@@ -502,6 +521,9 @@ fn wait_idle(
 		}
 		match state(pane) {
 			"idle" => {
+				if let Err(error) = require_loaded(pane) {
+					return Some(Err(error.into()));
+				}
 				let reply = last_reply(pane);
 				let message = reply.and_then(|reply| reply_message(pane, reply));
 				if !wait_facts(pane, reply).accepts_idle(&baseline, message.is_some()) {
@@ -638,6 +660,43 @@ mod tests {
 			.respond(|_| {});
 		input.lock().clear();
 		input
+	}
+
+	#[test]
+	fn phone_mirror_agent_reads_distinguish_unloaded_from_empty() {
+		let mut app = Tern::new(Session::new(Settings::default(), PathBuf::from("/tmp"), true));
+		let id = app
+			.session
+			.new_agent(PathBuf::from("/tmp"), String::from("omp"), None);
+		attach(&mut app.session, id, stencil_term::Screen::new(80, 24));
+		let lua = mlua::Lua::new();
+		let check = |app: &mut Tern, compact: bool| {
+			super::super::scoped(&lua, app, &Caller::Plugin("test".into()), |cx| {
+				lua.globals().set("cx", cx)?;
+				lua.globals().set("compact", compact)?;
+				lua.load(
+					"local agent = cx.agents:list()[1]
+					assert(agent.last_message == nil)
+					assert(#cx.agents:transcript(agent.pane, {last = 0}) == 0)
+					local ok, messages = pcall(function() return cx.agents:transcript(agent.pane) end)
+					if compact then
+						assert(agent.transcript_error and not ok)
+						assert(string.find(tostring(messages), agent.transcript_error, 1, true))
+					else
+						assert(not agent.transcript_error and ok and #messages == 0)
+					end",
+				)
+				.exec()
+			})
+			.expect("agent reads");
+		};
+		check(&mut app, false);
+		let pane = app.session.pane_mut(id).unwrap();
+		pane.term.as_mut().unwrap().screen_mut().compact_mirror();
+		check(&mut app, true);
+		let pane = app.session.pane_mut(id).unwrap();
+		pane.ended = pane.term.take();
+		check(&mut app, true);
 	}
 
 	#[test]

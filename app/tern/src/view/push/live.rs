@@ -246,13 +246,16 @@ fn panes(s: &Session, host: HostId, stood: &[Stood], now: u64) -> Vec<activity::
 				let snap = screen
 					.map(|sc| {
 						let program = pane.program_name();
-						crate::agent_snapshot::snapshot(
-							sc,
-							&program,
-							&label,
-							state == AttentionState::Finished,
-							elapsed_s,
-						)
+						let finished = state == AttentionState::Finished;
+						let now =
+							crate::agent_snapshot::snapshot(sc, &program, &label, finished, elapsed_s);
+						if sc.is_compact_mirror()
+							&& let Some(last) = &pane.compact_agent
+						{
+							now.with_last_chat(last, finished)
+						} else {
+							now
+						}
 					})
 					.unwrap_or_default();
 				let ask = if state == AttentionState::Waiting {

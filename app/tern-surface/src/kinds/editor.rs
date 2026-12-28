@@ -2344,6 +2344,18 @@ pub fn has_content(ui: &Document, m: &Mounted) -> bool {
 	editable(ui, m).is_some()
 }
 
+/// Input a hidden composer must keep, including edits not yet echoed by the
+/// host.
+pub fn holds_input(ui: &Document, m: &Mounted) -> bool {
+	m.get::<Ed>().is_some_and(|ed| {
+		ed.unsent.is_some()
+			|| ed.preedit.is_some()
+			|| !ed.ahead.kept.is_empty()
+			|| !ed.ahead.sent.is_empty()
+			|| ed.state(ui.now).is_some_and(|(text, _)| !text.is_empty())
+	})
+}
+
 /// [`content`], borrowed from editor `m`.
 fn editable<'m>(ui: &Document, m: &'m Mounted) -> Option<(&'m str, usize)> {
 	let ed = m.get::<Ed>()?;

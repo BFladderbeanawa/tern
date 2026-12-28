@@ -161,6 +161,9 @@ impl Body {
 pub struct Pane {
 	/// Stable id (the view's grid key).
 	pub id:                   u64,
+	/// Small agent summary retained when a phone mirror drops its chat
+	/// document; never contains the transcript or surface tree.
+	pub(crate) compact_agent: Option<Box<crate::agent_snapshot::Snapshot>>,
 	/// The program, `None` before it starts, after it exits or when it
 	/// could not start.
 	pub term:                 Option<Terminal>,
@@ -727,6 +730,7 @@ impl Pane {
 	/// Joins keys and pastes sent to the new mirror to the same ordered queue
 	/// as input from the frozen one, without holding protocol acknowledgments.
 	pub(crate) fn install_mirror(&mut self, mut term: stencil_term::Terminal) {
+		self.compact_agent = None;
 		if let Some(queue) = self.wake_input.as_ref().filter(|q| q.pending()) {
 			if !queue.direct_input(&term) {
 				term.defer_input(Some(Box::new(queue.clone())));
@@ -1178,6 +1182,7 @@ impl Pane {
 	pub(super) fn new(id: u64, cwd: PathBuf, command: Option<String>) -> Self {
 		Self {
 			id,
+			compact_agent: None,
 			agent: AgentTurn {
 				command,
 				pending: false,

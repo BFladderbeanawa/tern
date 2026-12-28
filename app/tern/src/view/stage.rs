@@ -1794,7 +1794,7 @@ struct Held {
 	id:      u64,
 	/// Laid out by the last sync: shown, or warming up out of sight.
 	placed:  bool,
-	/// It has surface views to let go of.
+	/// It has views or a live phone document it can let go of.
 	mounted: bool,
 	/// Asleep: its daemon keeps its program, and its draft rides its wake.
 	asleep:  bool,
@@ -1828,7 +1828,10 @@ pub(super) fn shed(app: &mut Tern) {
 		.map(|view| Held {
 			id:      view.id,
 			placed:  view.placed || watch == Some(view.id),
-			mounted: !view.surfaces.is_empty() || app.session.can_compact_mirror(view.id),
+			mounted: app
+				.session
+				.mirror_eviction(view.id)
+				.unwrap_or_else(|| !view.surfaces.is_empty()),
 			asleep:  app.session.pane(view.id).is_some_and(|p| p.hibernated),
 			draft:   draft == Some(view.id) || view.surfaces.has_draft(&app.ui),
 		})

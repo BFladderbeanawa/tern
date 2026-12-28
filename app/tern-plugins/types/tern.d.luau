@@ -1314,6 +1314,8 @@ export type BrowserResult = {
 export type AgentBlock = {
 	pane: number, command: string?, model: string?, cwd: string,
 	state: "idle" | "working" | "waiting_input" | "exited", last_message: string?,
+	--- When present, the conversation is not loaded; nil last_message does not mean no reply.
+	transcript_error: string?,
 	--- Live local PTY child PID (which may be the shell), nil for remote panes or panes without a live local child.
 	pid: number?,
 	--- Why a queued prompt could not be delivered (for example, omp needs updating).
@@ -1367,6 +1369,7 @@ declare extern type AgentsCx with
 	function wait(self, agent: number | string | Agent, opts: { timeout: number? }?): Awaitable<string?>
 	--- Last messages in chronological order (default 50, max 1000); last=0 returns none.
 	--- Reads the omp.session TSP chat, excluding chrome/thinking; non-omp agents return {}.
+	--- Errors if the conversation is not loaded and last is not zero.
 	function transcript(self, agent: number | string | Agent, opts: { last: number? }?): { AgentMessage }
 	--- Interrupts the current turn without closing its block: omp as its composer's Stop does, keeping the draft;
 	--- any other agent by Ctrl-C.
@@ -2696,6 +2699,7 @@ declare extern type SessionCx with
 	--- One pane by id or resolve spec, nil when absent from this window.
 	function pane(self, pane: number | string): PaneInfo?
 	--- What a pane shows, by kind; surfaces included. No focus or browser eval.
+	--- Errors if the block's contents are not loaded on this device.
 	function read(self, pane: number | string, opts: ReadOpts?): (BlockRead | string)?
 	--- The selected text in pane (nil: the focused pane's, else any block's); nil when none.
 	--- max_chars defaults to 8000, maximum 64000. File selections are in read's selection.

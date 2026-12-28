@@ -1019,7 +1019,7 @@ pub fn context(app: &mut Tern, target: Option<u64>) -> String {
 		scrollback: false,
 		..super::super::read::Caps::default()
 	};
-	if let Some(value) = super::super::read::read(app, pane.id, &caps) {
+	if let Ok(Some(value)) = super::super::read::read(app, pane.id, &caps) {
 		let text = super::super::read::text(super::super::read::kind(pane), &value, caps.chars);
 		let _ = write!(out, "What it shows:\n```\n{text}\n```");
 	}
@@ -1233,8 +1233,7 @@ fn inspect(app: &Tern, args: &Value) -> Answer {
 			Ok(id) => id,
 			Err(answer) => return answer,
 		};
-		return super::super::read::read(app, id, &caps)
-			.map_or_else(|| Answer::err(format!("block {id} is gone")), json_answer);
+		return block_value(app, id, &caps).map_or_else(|answer| answer, json_answer);
 	}
 	let all = args
 		.get("all_sessions")
@@ -1499,6 +1498,12 @@ fn arrange_spec(s: &Session, args: &Value) -> Result<Arrange, String> {
 	Ok(Arrange { session, tabs, rest })
 }
 
+fn block_value(app: &Tern, id: u64, caps: &super::super::read::Caps) -> Result<Value, Answer> {
+	super::super::read::read(app, id, caps)
+		.map_err(Answer::err)?
+		.ok_or_else(|| Answer::err(format!("block {id} is gone")))
+}
+
 /// `read_block`.
 fn read_block(app: &Tern, args: &Value) -> Answer {
 	let spec = args
@@ -1515,8 +1520,9 @@ fn read_block(app: &Tern, args: &Value) -> Answer {
 		.get("scrollback")
 		.and_then(Value::as_bool)
 		.unwrap_or(false);
-	let Some(value) = super::super::read::read(app, id, &caps) else {
-		return Answer::err(format!("block {id} is gone"));
+	let value = match block_value(app, id, &caps) {
+		Ok(value) => value,
+		Err(answer) => return answer,
 	};
 	Answer::ok(super::super::read::text(
 		value["kind"].as_str().unwrap_or_default(),
@@ -1744,8 +1750,7 @@ mod tests {
 		}
 	}
 
-	#[test]
-	fn terminal_input_targets_a_non_focused_pane() {
+	fn hidden_terminal() -> (Tern, u64, std::sync::Arc<parking_lot::Mutex<Vec<u8>>>) {
 		use std::sync::Arc;
 
 		use parking_lot::Mutex;
@@ -1789,6 +1794,29 @@ mod tests {
 		);
 		app.session.pane_mut(target).unwrap().term =
 			Some(stencil_term::Terminal::remote(screen, Input(input.clone()), &inbox));
+		(app, target, input)
+	}
+
+	#[test]
+	fn phone_mirror_block_reads_reject_leftover_grid_text() {
+		let (mut app, target, _) = hidden_terminal();
+		let args = json!({ "object": "block", "block": target.to_string() });
+		assert!(!read_block(&app, &args).error);
+		let pane = app.session.pane_mut(target).unwrap();
+		let screen = pane.term.as_mut().unwrap().screen_mut();
+		screen.feed(b"leftover");
+		screen.compact_mirror();
+		for answer in [read_block(&app, &args), inspect(&app, &args)] {
+			assert!(answer.error);
+			assert!(answer.text.contains("not loaded"));
+			assert!(!answer.text.contains("leftover"));
+		}
+	}
+
+	#[test]
+	fn terminal_input_targets_a_non_focused_pane() {
+		let (mut app, target, input) = hidden_terminal();
+		let anchor = app.session.focus_id().unwrap();
 		let Outcome::Now(answer) = send_input(
 			&mut app,
 			&json!({"block": target.to_string(), "text": "echo elsewhere", "submit": true}),

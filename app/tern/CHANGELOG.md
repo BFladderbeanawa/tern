@@ -17,7 +17,7 @@ versions (`src/changelog.rs`).
 
 #### iOS & Android
 
-- On iPhone and iPad, connecting to a computer with many long chats open could use up memory and make Tern quit
+- On iPhone and iPad, Tern loads older chats on demand to avoid running out of memory, and Carly and plugins tell you when a chat isn’t loaded
 
 ## 1.0.5
 

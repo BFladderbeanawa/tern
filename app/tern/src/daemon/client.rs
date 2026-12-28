@@ -1486,6 +1486,15 @@ impl Client {
 		Self { shared }
 	}
 
+	/// A replaying client whose hello asks for every window, as a phone's does.
+	#[cfg(test)]
+	pub(crate) fn replaying_phone() -> Self {
+		let mut shared = Shared::new(Silent);
+		shared.every = true;
+		shared.welcomed(1, wire::VERSION, None);
+		Self { shared: Arc::new(shared) }
+	}
+
 	/// Takes `reply` as though the daemon sent it ([`Client::replaying`]).
 	pub fn replay(&self, reply: Reply) {
 		self.shared.apply(reply);
@@ -1803,9 +1812,9 @@ impl Client {
 
 	/// Ask the scheduler rather than reclaiming an offscreen terminal from
 	/// its background parser just to see whether it has documents to shed.
-	pub(crate) fn has_full_mirror(&self, pane: u64) -> bool {
+	pub(crate) fn can_compact(&self, pane: u64) -> bool {
 		let panes = self.shared.panes.lock();
-		!panes.waits(pane) && panes.pull.has_full_mirror(pane)
+		!panes.waits(pane) && panes.pull.can_compact(pane)
 	}
 
 	/// Release a hidden live terminal's heavy state only if the scheduler
