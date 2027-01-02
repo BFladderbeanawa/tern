@@ -876,7 +876,7 @@ impl<'a> Parser<'a> {
 		}
 		let mut merged;
 		let attrs = if self.cur.kind == TokenKind::LBracket {
-			merged = graph.copy_attrs(&defaults.edge, line)?;
+			merged = defaults.edge.clone();
 			merged.extend(self.parse_attr_lists()?);
 			&merged
 		} else {
@@ -1463,6 +1463,19 @@ mod tests {
 			let src = format!("digraph {{ {body} }}");
 			assert!(dot_to_mermaid(&src).is_err());
 		}
+	}
+
+	#[test]
+	fn large_graph_with_edge_defaults_and_per_edge_labels_translates() {
+		let mut src = String::from(
+			"digraph { edge [color=\"#334455\",fontname=\"Helvetica\",fontsize=10,penwidth=1]; ",
+		);
+		for _ in 0..16_000 {
+			src.push_str("a -> b [label=x];\n");
+		}
+		src.push('}');
+		let mmd = dot_to_mermaid(&src).expect("16k edges with small defaults and labels fit");
+		assert!(mmd.contains("a -->|\"x\"| b"));
 	}
 
 	#[test]
